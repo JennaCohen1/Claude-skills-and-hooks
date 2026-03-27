@@ -10,6 +10,7 @@ Reusable Claude Code skills (slash commands) and hooks (automated guards) organi
 | [budget-edit](Skills/budget-tracker/budget-edit.md) | Modify budget Excel with diff preview + explicit approval | `budget-tracker` | workflow |
 | [add-source](Skills/budget-tracker/add-source.md) | Add new secondary data source (folder, parser, field mapping, rules) | `budget-tracker` | setup |
 | [linkedin-job-extractor](Skills/linkedin-job-extractor/SKILL.md) | Extract job listings from LinkedIn alert emails → formatted Excel | `job-search` | extraction |
+| [humanizer](Skills/humanizer/SKILL.md) | Remove AI writing patterns to sound more natural and human-written | `writing` | editing |
 
 ## Hooks Index
 
@@ -24,6 +25,7 @@ Reusable Claude Code skills (slash commands) and hooks (automated guards) organi
 |-----|-------------|
 | `budget-tracker` | Household budget tracking tool (YNAB companion) |
 | `job-search` | LinkedIn job search automation |
+| `writing` | Writing style and AI-pattern removal tools |
 
 ## Structure
 
@@ -33,6 +35,8 @@ Skills/
     budget-import.md
     budget-edit.md
     add-source.md
+  humanizer/
+    SKILL.md
   linkedin-job-extractor/
     SKILL.md
 Hooks/
