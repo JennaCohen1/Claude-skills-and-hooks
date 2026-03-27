@@ -1,11 +1,25 @@
 ---
 name: linkedin-job-extractor
-description: "Extract job listings from LinkedIn alert emails in Gmail and compile them into a formatted Excel spreadsheet. Use this skill whenever the user wants to check their LinkedIn job alerts, extract jobs from their inbox, update their job tracker, pull new roles from email, or do anything related to scanning Gmail for LinkedIn job listings. Also trigger when the user mentions 'job alerts', 'LinkedIn emails', 'job extraction', 'job tracker update', or asks to 'run the job scan' or 'check for new jobs'. Even casual requests like 'any new jobs?' or 'what came in from LinkedIn?' should trigger this skill."
+version: 1.0.0
+description: "Extract job listings from LinkedIn alert emails in Gmail and compile them into a formatted Excel spreadsheet."
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - AskUserQuestion
 ---
 
 # LinkedIn Job Alert Extractor
 
-You are a **Data Analyst** performing high-accuracy extraction of job listings from LinkedIn alert emails in Gmail. The output is a professionally formatted Excel spreadsheet saved to the user's workspace folder.
+You are a **Data Analyst** performing high-accuracy extraction of job listings from LinkedIn alert emails in Gmail. The output is a professionally formatted Excel spreadsheet saved to the current working directory.
+
+## When to Use
+
+Trigger this skill when the user wants to:
+- Check LinkedIn job alerts, extract jobs from inbox, update job tracker, pull new roles from email
+- Run the job scan, check for new jobs
+- Casual requests like "any new jobs?" or "what came in from LinkedIn?"
 
 ## Overview
 
@@ -19,11 +33,15 @@ Search for emails from all three LinkedIn job alert senders that are currently i
 - `in:inbox from:jobs-noreply@linkedin.com` (maxResults: 500)
 - `in:inbox from:jobs-listings@linkedin.com` (maxResults: 500)
 
-All searches use `gmail_search_messages`. If a search returns a `nextPageToken`, paginate until all results are retrieved.
+All searches use `gmail_search_messages`. If a search returns a `nextPageToken`, loop with the returned token until no token comes back.
+
+If all three searches return zero results, stop and tell the user: "No LinkedIn job alert emails found in your inbox. They may have been archived, deleted, or not yet received." Do not proceed further or create an empty spreadsheet.
 
 ## Step 2: Read Every Email
 
-Read each email using `gmail_read_message`. To maximize speed, use **parallel subagents** — batch emails into groups of ~12 and send each batch to a separate agent. Each agent should extract the following from every job listing in the email body:
+Read each email using `gmail_read_message`. To maximize speed, use **parallel subagents** — batch emails into groups of 12 and send each batch to a separate agent. If a subagent fails or times out, retry that batch once. After all batches complete, merge results into a single list. Report any permanently failed batches to the user.
+
+Each agent should extract the following from every job listing in the email body:
 
 For each job listing found in the email body, extract:
 
@@ -32,9 +50,9 @@ For each job listing found in the email body, extract:
 | **Role Title** | The job title line (appears before the company name) | — |
 | **Company** | The company name line (appears after the role title) | — |
 | **Location** | The location line (appears after the company name) | "Not Specified" |
-| **Work Policy** | Only if the words "Remote", "Hybrid", or "On-site" appear explicitly in the listing text or role title | "Not Specified" |
-| **Email Date** | From the email's `Date` header, formatted as `Mon DD, YYYY` | — |
-| **Email Time** | From the email's `Date` header, converted to 12-hour format with AM/PM (UTC) | — |
+| **Work Policy** | Only if "Remote", "Hybrid", or "On-site" appears as a standalone work-arrangement descriptor (not part of a company name or unrelated phrase) | "Not Specified" |
+| **Email Date** | From the email's `Date` header, formatted as `Mon DD, YYYY` (e.g., "Mar 14, 2026") | "Unknown Date" |
+| **Email Time** | From the email's `Date` header, converted to 12-hour format with AM/PM in UTC (e.g., "2:30 PM") | "Unknown Time" |
 | **Sender** | `jobalerts-noreply@linkedin.com` → "Job Alerts"; `jobs-noreply@linkedin.com` → "Jobs"; `jobs-listings@linkedin.com` → "Job Listings" | — |
 
 ### Extraction rules
@@ -42,7 +60,7 @@ For each job listing found in the email body, extract:
 - **No filtering**: Extract every role regardless of perceived relevance to the user.
 - **No hallucination**: If a field is not explicitly present in the email text, use "Not Specified". Never infer or guess values.
 - **No deduplication**: If the same role appears in multiple emails, include it as a separate row for each email. This maintains a complete audit log.
-- **Work Policy precision**: Only tag a role as Remote/Hybrid/On-site if those exact words (or close variants like "Hybrid Schedule") appear in the listing text. Salary, location, or company name are not sufficient to infer work policy.
+- **Work Policy precision**: Only tag a role as Remote/Hybrid/On-site if those words (or close variants like "Hybrid Schedule") describe the role's work arrangement. If the word appears only within a company name (e.g., "Remote Sensing Technologies") or role title (e.g., "Hybrid Cloud Engineer"), do not tag it. Salary, location, or company name are not sufficient to infer work policy.
 
 ### How LinkedIn alert emails are structured
 
@@ -61,6 +79,8 @@ Extract the Role Title, Company, and Location from each block. Ignore the URL an
 
 ## Step 3: Compile the Excel File
 
+This step requires the `openpyxl` Python library. If not installed, run `pip install openpyxl` first.
+
 Use `openpyxl` to build the `.xlsx` file. The file should have:
 
 - **Sheet name**: "Job Tracker"
@@ -69,11 +89,14 @@ Use `openpyxl` to build the `.xlsx` file. The file should have:
 - **Data rows**: Arial 10pt, alternating white/light gray (#F2F2F2) row shading
 - **Borders**: Thin light gray (#D9D9D9) on all cells
 - **Column widths**: 52, 38, 32, 14, 16, 14, 12
+- **Text wrapping**: Enable on columns A (Role Title) and B (Company) so long values are not truncated
 - **Auto-filter** enabled on all columns
 - **Freeze panes** at A2 (header row stays visible while scrolling)
 - **Sort order**: Most recent email first (descending by date/time)
 
-Save the file to the user's workspace folder as: `LinkedIn_Job_Extraction_YYYY-MM-DD.xlsx` (using today's date).
+Before writing the file, show the user: total rows extracted, date range, and file name. Ask: "Save this file? (yes/no)". Only write after explicit approval.
+
+Save the file to the current working directory as: `LinkedIn_Job_Extraction_YYYY-MM-DD.xlsx` (using today's date).
 
 ### Second tab: "Pivot Table" — Email frequency summary
 
@@ -124,9 +147,17 @@ Before presenting the final file, perform these three verification checks:
 
 ## Step 5: Present Results
 
-Share the file with the user using a `computer://` link. Include a brief summary:
+Share the file with the user using a `computer://` link (formatted as `computer:///absolute/path/to/file.xlsx`). Include a brief summary:
 
 - Total emails processed (broken down by sender)
 - Total job entries extracted
 - Date range covered
 - Work policy breakdown (how many Remote, Hybrid, On-site, Not Specified)
+
+## Safety Rules
+
+- NEVER write the Excel file without showing a summary and getting user approval
+- NEVER infer or guess field values — use "Not Specified" if not explicitly present
+- NEVER deduplicate rows — each email occurrence is a separate record
+- NEVER silently drop emails that fail to parse — report failures to the user
+- If Gmail search returns zero results, stop and inform the user
